@@ -1,0 +1,45 @@
+name: Notify
+
+# Tells a Discord channel how the workflows on main ended. Without the secret WEBHOOK_URL,
+# it does nothing.
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Publish
+      - Release
+    types:
+      - completed
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  discord:
+    name: Discord
+    # A pull request from a fork can come from a branch that is also called main
+    if: github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send
+        env:
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+          URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "The secret WEBHOOK_URL isn't set, so there is nobody to tell"
+            exit 0
+          fi
+          case "$RESULT" in
+            success) color=3066993 ;;
+            cancelled | skipped) color=9807270 ;;
+            *) color=15158332 ;;
+          esac
+          jq -n --arg title "$GITHUB_REPOSITORY: $WORKFLOW $RESULT" --arg text "$TITLE" --arg url "$URL" --argjson color "$color" \
+            '{embeds: [{title: $title, description: $text, url: $url, color: $color}], allowed_mentions: {parse: []}}' |
+            curl -fsS --retry 3 -H 'Content-Type: application/json' -d @- "$WEBHOOK_URL"

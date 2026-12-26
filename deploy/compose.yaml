@@ -1,0 +1,20 @@
+# docs/install/docker.md explains this file.
+services:
+  vyos-mcp-server:
+    image: ghcr.io/ken501/vyos-mcp-server:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      VYOS_URL: ${VYOS_URL:?set it in .env}
+      VYOS_API_KEY: ${VYOS_API_KEY:?set it in .env}
+      VYOS_CERT_SHA256: ${VYOS_CERT_SHA256:-}
+      VYOS_MCP_TOKEN: ${VYOS_MCP_TOKEN:?set it in .env}
+      VYOS_MCP_MODE: ${VYOS_MCP_MODE:-read-only}
+      VYOS_MCP_TRANSPORT: http
+      VYOS_MCP_LISTEN: 0.0.0.0:8000
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
