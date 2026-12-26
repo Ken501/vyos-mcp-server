@@ -1,0 +1,111 @@
+{{- $url := required "vyos.url is required" .Values.vyos.url }}
+{{- $secret := required "vyos.existingSecret is required: create a Secret with the key apiKey" .Values.vyos.existingSecret }}
+{{- $auth := required "auth.existingSecret is required: create a Secret with the key token" .Values.auth.existingSecret }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vyos-mcp-server.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vyos-mcp-server.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "vyos-mcp-server.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vyos-mcp-server.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # The server never talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: server
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --transport=http
+            - --listen=:8000
+            - --mode={{ .Values.mode }}
+            - --log-level={{ .Values.logLevel }}
+          env:
+            - name: VYOS_URL
+              value: {{ $url | quote }}
+            - name: VYOS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: apiKey
+            - name: VYOS_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $auth }}
+                  key: token
+            {{- with .Values.vyos.certSHA256 }}
+            - name: VYOS_CERT_SHA256
+              value: {{ . | quote }}
+            {{- end }}
+            - name: VYOS_INSECURE_SKIP_VERIFY
+              value: {{ .Values.vyos.insecureSkipVerify | quote }}
+            {{- if .Values.vyos.caConfigMap }}
+            - name: VYOS_CA_FILE
+              value: /etc/vyos-ca/ca.crt
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.vyos.caConfigMap }}
+          volumeMounts:
+            - name: vyos-ca
+              mountPath: /etc/vyos-ca
+              readOnly: true
+          {{- end }}
+      {{- if .Values.vyos.caConfigMap }}
+      volumes:
+        - name: vyos-ca
+          configMap:
+            name: {{ .Values.vyos.caConfigMap }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
